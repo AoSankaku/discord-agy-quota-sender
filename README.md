@@ -24,14 +24,46 @@ agy login --no-browser
 agy login --status
 agy usage --json
 command -v agy
-uname -m
 ```
 
-JSON が表示されたら準備完了です。Gemini API キーでのログインには対応していません。最後の2行で表示された agy の絶対パスと CPU 名を控えます。
+JSON が表示されたら準備完了です。Gemini API キーでのログインには対応していません。最後に表示された agy の絶対パスを控えます。
 
-## 3. ファイルを置いて起動する
+## 3. 最新版をダウンロードして起動する
 
-`x86_64` なら `agy-bot-linux-amd64`、`aarch64` なら `agy-bot-linux-arm64` を使います。配布された該当ファイルと `.env.example` をホームディレクトリに転送してから次を実行します。Go のインストールは不要です。
+サーバーで次のブロックをまとめて実行します。CPU を自動判定し、[GitHub Releases の最新版](https://github.com/AoSankaku/discord-agy-quota-sender/releases/latest) を `~/agy-bot` に配置します。`curl` が必要です。Go のインストールは不要です。
+
+```sh
+(
+  set -eu
+  cpu=$(uname -m)
+  case "$cpu" in
+    x86_64|amd64) arch=amd64 ;;
+    aarch64|arm64) arch=arm64 ;;
+    *) echo "未対応の CPU です ($cpu)" >&2; exit 1 ;;
+  esac
+
+  mkdir -p "$HOME/agy-bot"
+  cd "$HOME/agy-bot"
+  tmp=$(mktemp -d .download.XXXXXXXX)
+  trap 'rm -rf "$tmp"' EXIT
+  url=https://github.com/AoSankaku/discord-agy-quota-sender/releases/latest/download
+  curl -fSL "$url/agy-bot-linux-$arch" -o "$tmp/agy-bot"
+  chmod 700 "$tmp/agy-bot"
+  if [ ! -e .env ]; then
+    curl -fSL "$url/default.env.example" -o "$tmp/.env.example"
+    install -m 600 "$tmp/.env.example" .env
+  fi
+  mv -f "$tmp/agy-bot" ./agy-bot
+  echo "配置完了 ($arch)"
+)
+```
+
+**更新する場合**も同じブロックを使えます。既存の `.env` と `state.json` は保持されます。「配置完了」が表示されたら、systemd で運用中の場合は `sudo systemctl restart agy-bot` で更新完了です。以下の初回設定は不要です。
+
+<details>
+<summary>ファイルを手動で転送する場合</summary>
+
+`uname -m` が `x86_64` なら `agy-bot-linux-amd64`、`aarch64` または `arm64` なら `agy-bot-linux-arm64` を使います。該当ファイルと設定例（`default.env.example` を `.env.example` に変更）をホームディレクトリに転送してから次を実行します。
 
 ```sh
 mkdir -p "$HOME/agy-bot"
@@ -42,7 +74,14 @@ case "$(uname -m)" in
   *) echo "未対応の CPU です" ;;
 esac
 test -e .env || install -m 600 "$HOME/.env.example" .env
-nano .env
+```
+
+</details>
+
+初回は配置が完了したら設定ファイルを開きます。
+
+```sh
+cd "$HOME/agy-bot" && nano .env
 ```
 
 `DISCORD_BOT_TOKEN` にトークン本体、`DISCORD_CHANNEL_ID` にチャンネル ID、`AGY_PATH` に先ほどの絶対パスを入力します。`~` は使わないでください。nano は Ctrl+O → Enter → Ctrl+X で保存して終了します。
@@ -57,7 +96,7 @@ nano .env
 環境変数は同名の .env 設定より優先されます。まず手動で起動します。
 
 ```sh
-./agy-bot
+cd "$HOME/agy-bot" && ./agy-bot
 ```
 
 Discord に残枠が表示され、端末に `Gateway connected` が出たらボタンを試し、**Ctrl+C で停止**してから次に進みます。
