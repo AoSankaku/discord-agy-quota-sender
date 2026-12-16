@@ -1,0 +1,7 @@
+.env
+.env.*
+!.env.example
+state.json*
+dist/
+*.exe
+/discord-agy-quota-sender
