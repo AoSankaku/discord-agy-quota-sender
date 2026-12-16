@@ -145,4 +145,19 @@ sudo systemctl status agy-bot.service --no-pager
 
 ## 配布ファイルを作る人向け
 
+### GitHub Releases に公開する
+
+公開したいコミットで新しいバージョンタグを作り、GitHub に push します。以下の `v1.2.3` は例です。実際のバージョンに置き換えてください。
+
+```sh
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+[Release ワークフロー](https://github.com/AoSankaku/discord-agy-quota-sender/actions/workflows/release.yml) がテストとビルドを実行し、成功すると Linux 用の `agy-bot-linux-amd64`、`agy-bot-linux-arm64` と `.env.example`（配布名 `default.env.example`）を公開します。追加のトークン設定は不要です。
+
+通常版は `vX.Y.Z` 形式です。`v1.2.3-rc.1` のように末尾にハイフンと識別子を付けるとプレリリースになり、上記の最新版ダウンロードコマンドの対象から外れます。
+
+### 手元でビルドする
+
 Go 1.26 以上と GNU Make を用意し、リポジトリのルートで `make build` を実行します（Linux、macOS などの POSIX シェル）。片方だけなら `make amd64` または `make arm64`。配布するのは `dist/` 内の対象バイナリと `.env.example` です。個人の `.env` と `state.json` は渡さないでください。
