@@ -26,6 +26,7 @@ type config struct {
 	token, channel, path, state string
 	allowed                     map[string]bool
 	ttl                         time.Duration
+	autoRefresh                 time.Duration
 	fileStorage                 string
 }
 
@@ -65,6 +66,11 @@ func loadConfig(dir string) (config, error) {
 		return c, errors.New("invalid CACHE_TTL_SECONDS")
 	}
 	c.ttl = time.Duration(seconds) * time.Second
+	seconds, err = strconv.ParseInt(get("AUTO_REFRESH_SECONDS", "300"), 10, 32)
+	if err != nil || seconds < 0 {
+		return c, errors.New("invalid AUTO_REFRESH_SECONDS")
+	}
+	c.autoRefresh = time.Duration(seconds) * time.Second
 	if ids := get("ALLOWED_USER_IDS", ""); ids != "" {
 		for _, id := range strings.Split(ids, ",") {
 			id = strings.TrimSpace(id)
@@ -99,6 +105,10 @@ func (b *bot) refresh(force bool) (*d.MessageEmbed, string) {
 	} else if b.cached != nil && now.Sub(b.fetched) < b.ttl {
 		return b.cached, ""
 	}
+	return b.fetchPanel(), ""
+}
+
+func (b *bot) fetchPanel() *d.MessageEmbed {
 	groups, problem := b.query(b.ctx, b.path)
 	at := time.Now()
 	panel := b.panel(groups, problem, at)
@@ -107,7 +117,32 @@ func (b *bot) refresh(force bool) (*d.MessageEmbed, string) {
 		b.cached = panel
 		b.fetched = at
 	}
-	return panel, ""
+	return panel
+}
+
+func (b *bot) runAutoRefresh() {
+	if b.autoRefresh == 0 {
+		<-b.ctx.Done()
+		return
+	}
+	ticker := time.NewTicker(b.autoRefresh)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-b.ctx.Done():
+			return
+		case <-ticker.C:
+			if b.ctx.Err() != nil || !b.mu.TryLock() {
+				continue
+			}
+			panel := b.fetchPanel()
+			err := b.edit(b.message, panel)
+			b.mu.Unlock()
+			if err != nil && b.ctx.Err() == nil {
+				log.Print(discordError(err))
+			}
+		}
+	}
 }
 
 func (b *bot) edit(id string, e *d.MessageEmbed) error {
@@ -244,7 +279,7 @@ func run() error {
 	}
 	defer s.Close()
 	log.Print("Gateway connected")
-	<-ctx.Done()
+	b.runAutoRefresh()
 	b.mu.Lock()
 	b.mu.Unlock()
 	return nil

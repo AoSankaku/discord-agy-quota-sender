@@ -118,6 +118,17 @@ func (c config) fetch(ctx context.Context, path string) ([]group, string) {
 	return groups, ""
 }
 
+func (l language) weeklyRemaining(left time.Duration) string {
+	hours := int(left / time.Hour)
+	if hours >= 24 {
+		return fmt.Sprintf(l.tr("（取得時点で残り%d日と%d時間）", " (%dd %dh left when fetched)"), hours/24, hours%24)
+	}
+	if hours == 0 {
+		return fmt.Sprintf(l.tr("（取得時点で残り%d分）", " (%dm left when fetched)"), int(left/time.Minute))
+	}
+	return fmt.Sprintf(l.tr("（取得時点で残り%d時間%d分）", " (%dh %dm left when fetched)"), hours, int(left/time.Minute)%60)
+}
+
 func (l language) panel(groups []group, problem string, at time.Time) *d.MessageEmbed {
 	e := &d.MessageEmbed{Title: l.tr("Antigravity の残枠", "Antigravity remaining quota"), Description: problem}
 	if problem != "" {
@@ -141,6 +152,9 @@ func (l language) panel(groups []group, problem string, at time.Time) *d.Message
 			reset := l.tr("時刻不明", "unknown")
 			if b.Reset.Unix() > 0 {
 				reset = fmt.Sprintf("<t:%d:R>", b.Reset.Unix())
+				if left := b.Reset.Sub(at); b.Window == "weekly" && left >= time.Minute {
+					reset += l.weeklyRemaining(left)
+				}
 			}
 			lines = append(lines, fmt.Sprintf("%s  `%s %d%%`\n%s %s", window, bar, pct, l.tr("リセット", "Reset"), reset))
 		}

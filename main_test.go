@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	d "github.com/bwmarrin/discordgo"
@@ -54,6 +55,98 @@ func TestAgyStorage(t *testing.T) {
 	t.Setenv(fileStorageKey, "1")
 	if _, err := loadConfig(dir); err == nil {
 		t.Fatal("accepted ambiguous storage mode")
+	}
+}
+
+func TestWeeklyReset(t *testing.T) {
+	groups, err := parseUsage([]byte(sample))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reset := groups[0].Buckets[0].Reset
+	groups[0].Buckets[1].Reset = reset
+	for _, tc := range []struct {
+		left   time.Duration
+		ja, en string
+	}{
+		{77*time.Hour + 59*time.Minute, "3日と5時間", "3d 5h"},
+		{24 * time.Hour, "1日と0時間", "1d 0h"},
+		{23*time.Hour + 59*time.Minute, "23時間59分", "23h 59m"},
+		{15 * time.Minute, "15分", "15m"},
+		{time.Second, "", ""},
+		{-time.Hour, "", ""},
+	} {
+		for lang, want := range map[language]string{"ja": tc.ja, "en": tc.en} {
+			value := lang.panel(groups, "", reset.Add(-tc.left)).Fields[0].Value
+			weekly, short, ok := strings.Cut(value, "\n\n")
+			marker := lang.tr("取得時点", "when fetched")
+			if !ok || !strings.Contains(weekly, want) || strings.Contains(weekly, marker) != (want != "") || strings.Contains(short, marker) || strings.Count(value, "<t:1797465600:R>") != 2 {
+				t.Fatal(tc.left, value)
+			}
+		}
+	}
+}
+
+func TestAutoRefresh(t *testing.T) {
+	t.Setenv("DISCORD_BOT_TOKEN", "test")
+	t.Setenv("DISCORD_CHANNEL_ID", "12")
+	dir := t.TempDir()
+	for setting, want := range map[string]time.Duration{"": 5 * time.Minute, "0": 0, "90": 90 * time.Second, "-1": -1, "oops": -1} {
+		t.Setenv("AUTO_REFRESH_SECONDS", setting)
+		c, err := loadConfig(dir)
+		if (err != nil) != (want < 0) || (err == nil && c.autoRefresh != want) {
+			t.Fatalf("setting %q: interval %v, error %v", setting, c.autoRefresh, err)
+		}
+	}
+	for _, interval := range []time.Duration{5 * time.Minute, 0} {
+		synctest.Test(t, func(t *testing.T) {
+			b := fakeBot(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			b.ctx, b.message, b.autoRefresh = ctx, "55", interval
+			b.ttl = time.Hour
+			b.nextForce = time.Now().Add(time.Hour)
+			b.refresh(false)
+			start := b.fetched
+			edits := 0
+			b.session.Client.Transport = transport(func(r *http.Request) (*http.Response, error) {
+				if r.Method != "PATCH" || !strings.HasSuffix(r.URL.Path, "/channels/12/messages/55") {
+					t.Errorf("unexpected edit %s %s", r.Method, r.URL.Path)
+				}
+				edits++
+				return reply(200, "{}")
+			})
+			go b.runAutoRefresh()
+			synctest.Wait()
+			time.Sleep(5*time.Minute - time.Second)
+			synctest.Wait()
+			if edits != 0 {
+				t.Fatal("early refresh")
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if interval == 0 {
+				if edits != 0 || b.fetched != start {
+					t.Fatal("disabled refresh")
+				}
+				return
+			}
+			if edits != 1 || b.fetched == start || b.nextForce != start.Add(time.Hour) {
+				t.Fatal("cache or cooldown changed scheduled refresh")
+			}
+			b.mu.Lock()
+			time.Sleep(interval)
+			synctest.Wait()
+			b.mu.Unlock()
+			if edits != 1 {
+				t.Fatal("concurrent refresh")
+			}
+			time.Sleep(interval)
+			synctest.Wait()
+			if edits != 2 {
+				t.Fatal("refresh did not resume")
+			}
+		})
 	}
 }
 
