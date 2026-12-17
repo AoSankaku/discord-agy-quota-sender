@@ -19,11 +19,14 @@ import (
 	"github.com/joho/godotenv"
 )
 
+const fileStorageKey = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE"
+
 type config struct {
 	language
 	token, channel, path, state string
 	allowed                     map[string]bool
 	ttl                         time.Duration
+	fileStorage                 string
 }
 
 func validID(s string) bool {
@@ -52,6 +55,10 @@ func loadConfig(dir string) (config, error) {
 	}
 	if c.language != "ja" && c.language != "en" {
 		return c, errors.New("invalid BOT_LANGUAGE")
+	}
+	c.fileStorage = strings.ToLower(get(fileStorageKey, ""))
+	if c.fileStorage != "" && c.fileStorage != "true" && c.fileStorage != "false" {
+		return c, errors.New(fileStorageKey + " must be true or false")
 	}
 	seconds, err := strconv.ParseInt(get("CACHE_TTL_SECONDS", "60"), 10, 32)
 	if err != nil || seconds < 1 {

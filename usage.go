@@ -70,16 +70,26 @@ func (l language) tr(ja, en string) string {
 	return ja
 }
 
-func (l language) fetch(ctx context.Context, path string) ([]group, string) {
+func (c config) agyEnv() []string {
+	env := []string{}
+	for _, v := range os.Environ() {
+		key, _, _ := strings.Cut(v, "=")
+		if !strings.EqualFold(key, "DISCORD_BOT_TOKEN") && !strings.EqualFold(key, fileStorageKey) {
+			env = append(env, v)
+		}
+	}
+	if c.fileStorage != "" {
+		env = append(env, fileStorageKey+"="+c.fileStorage)
+	}
+	return env
+}
+
+func (c config) fetch(ctx context.Context, path string) ([]group, string) {
+	l := c.language
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "usage", "--json")
-	for _, v := range os.Environ() {
-		key, _, _ := strings.Cut(v, "=")
-		if !strings.EqualFold(key, "DISCORD_BOT_TOKEN") {
-			cmd.Env = append(cmd.Env, v)
-		}
-	}
+	cmd.Env = c.agyEnv()
 	cmd.WaitDelay = time.Second
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout

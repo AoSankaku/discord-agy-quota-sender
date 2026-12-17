@@ -16,6 +16,47 @@ import (
 
 const sample = `{"status":"SUCCESS","unknown":42,"command":{"data":{"groups":[{"name":"Gemini","buckets":[{"window":"weekly","remaining_fraction":0.6,"reset_time":"2026-12-17T00:00:00Z"},{"window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}`
 
+func TestAgyStorage(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DISCORD_BOT_TOKEN", "test-only")
+	t.Setenv("DISCORD_CHANNEL_ID", "123")
+	t.Setenv(fileStorageKey, "")
+	if err := os.Unsetenv(fileStorageKey); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		c, err := loadConfig(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var values []string
+		for _, entry := range c.agyEnv() {
+			key, value, _ := strings.Cut(entry, "=")
+			if strings.EqualFold(key, "DISCORD_BOT_TOKEN") {
+				t.Fatal("Discord token passed to agy")
+			}
+			if strings.EqualFold(key, fileStorageKey) {
+				values = append(values, value)
+			}
+		}
+		if strings.Join(values, ",") != want || (want == "" && len(values) != 0) {
+			t.Fatalf("storage settings %q, want %q", values, want)
+		}
+	}
+	check("")
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(fileStorageKey+"=true\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("true")
+	t.Setenv(fileStorageKey, "false")
+	check("false")
+	t.Setenv(fileStorageKey, "1")
+	if _, err := loadConfig(dir); err == nil {
+		t.Fatal("accepted ambiguous storage mode")
+	}
+}
+
 func TestUsage(t *testing.T) {
 	groups, err := parseUsage([]byte(sample))
 	if err != nil {

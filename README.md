@@ -14,6 +14,19 @@ Discord のチャンネルに固定の操作パネルを1件置き、サーバ�
 
 以下は systemd が使える Linux 用です。Bot を動かす一般ユーザーで SSH ログインし、[Google 公式の手順](https://antigravity.google/docs/install/?tab=cli) で Antigravity CLI をインストールします。[usage 対応版](https://antigravity.google/docs/cli/commands/usage/)（1.5.22 以降）を使ってください。
 
+### キーリングのない Linux（Arch Linux のサーバーなど）
+
+GNOME Keyring などの Secret Service が使えない場合は、**ログイン前に**次を実行し、同じ端末で下のログイン手順に進みます。すでにログイン済みでも、保存先を切り替える場合は再ログインしてください。通常のキーリングを使う場合はこの設定を飛ばします。
+
+```sh
+umask 077
+export AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true
+```
+
+この設定では agy 自身が認証情報をファイルに保存します。ホームディレクトリやバックアップの閲覧権限に注意してください。Bot に認証情報をコピーする必要はありません。[この環境変数](https://www.turboai.dev/docs/antigravity/env-vars/AGY_CLI_FORCE_FILE_TOKEN_STORAGE) は公式ドキュメント未掲載で、CLI の版によっては使えません。`1` ではなく `true` を指定し、別の端末で手動確認する際も上の設定を実行してください。
+
+### ログインと動作確認
+
 ```sh
 agy login --no-browser
 ```
@@ -27,6 +40,18 @@ command -v agy
 ```
 
 JSON が表示されたら準備完了です。Gemini API キーでのログインには対応していません。最後に表示された agy の絶対パスを控えます。
+
+**ファイル保存を使う場合は Bot にも同じ設定が必要です。** systemd には端末の `export` が引き継がれません。以下は配布済みの v0.1.0 でも使える設定です。新規導入時もサービス作成前に実行できます。
+
+```sh
+sudo mkdir -p /etc/systemd/system/agy-bot.service.d
+printf '%s\n' '[Service]' 'Environment=AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true' |
+  sudo tee /etc/systemd/system/agy-bot.service.d/file-storage.conf >/dev/null
+sudo systemctl daemon-reload
+if systemctl cat agy-bot.service >/dev/null 2>&1; then
+  sudo systemctl restart agy-bot.service
+fi
+```
 
 ## 3. 最新版をダウンロードして起動する
 
@@ -90,6 +115,7 @@ cd "$HOME/agy-bot" && nano .env
 | --- | --- | --- |
 | ALLOWED_USER_IDS | 空欄 | 全員が操作可能。制限する場合は `123456789012345678,234567890123456789` の形式 |
 | AGY_PATH | agy | 公式 CLI のパス。systemd では絶対パス推奨 |
+| AGY_CLI_FORCE_FILE_TOKEN_STORAGE | 未指定 | `true` で agy のファイル保存を使用。v0.1.0 では .env から渡せないため、上記の systemd 設定を使用 |
 | CACHE_TTL_SECONDS | 60 | 取得成功からキャッシュを使う秒数。1 以上の整数 |
 | BOT_LANGUAGE | ja | 共有パネルと応答の言語。英語は `en` |
 
